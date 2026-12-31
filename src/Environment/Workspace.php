@@ -338,6 +338,15 @@ final readonly class Workspace
         return $this->path . '/testbench-baseline.sql';
     }
 
+    /**
+     * Stays behind when a run under `RefreshesChangedTables` is cut short:
+     * {@see \ModxKit\Testbench\Isolation\Sample\SampleToken}.
+     */
+    public function sampleTokenPath(): string
+    {
+        return $this->path . '/testbench-sample.token';
+    }
+
     public function ownershipMarkerPath(): string
     {
         return $this->path . '/' . self::OWNERSHIP_MARKER;

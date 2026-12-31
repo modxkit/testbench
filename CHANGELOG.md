@@ -4,6 +4,33 @@ All notable changes to this project are documented in this file. The format foll
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 1.6.0 — 2026-12-31
+
+### Added
+
+- **`ModxKit\Testbench\Concerns\RefreshesChangedTables`** — the same clean database as
+  `RefreshesDatabase`, but only the tables the test wrote to are brought back. Measured on the
+  development machine: 0.05 s per test against 0.76 s. It is opt-in and one line; nothing changes for
+  a suite that does not use it. On MariaDB, without `performance_schema` or without the right to
+  create a second database it restores the whole database, as `RefreshesDatabase` does, and names the
+  reason once. The DX guide, section 4, describes what it relies on and what it cannot see.
+- `MODX_TESTBENCH_FULL_RESTORE=1` and `MODX_TESTBENCH_COMPARE_SAMPLE=1` for that trait: restore
+  everything after every test, and compare every table with the clean sample after every test.
+
+### Changed
+
+- `TestCase` has a `#[BeforeClass]` hook: after a class under `RefreshesChangedTables`, a class with
+  another isolation finds the baseline before its own `setUpBeforeClass()`.
+
+### Fixed
+
+- **The baseline taken without `mysqldump` no longer loses the values of columns with an expression
+  default.** MySQL 8 marks them `DEFAULT_GENERATED`, and `PhpDumper` took them for generated
+  columns: after a restore a `DATETIME DEFAULT CURRENT_TIMESTAMP` held the time of the restore. A
+  stock baseline is not affected — its only such column, `modx_manager_log.occurred`, is in an empty
+  table — so environments are not reinstalled. If you captured a baseline of your own with rows in
+  such a table, capture it again: `vendor/bin/modx-testbench snapshot capture`.
+
 ## 1.5.1 — 2026-09-23
 
 ### Fixed

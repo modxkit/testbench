@@ -363,8 +363,11 @@ final class PhpDumper implements Dumper
 
             $extra = isset($row['Extra']) && is_string($row['Extra']) ? $row['Extra'] : '';
 
-            // For such columns `Extra` contains "STORED GENERATED" or "VIRTUAL GENERATED".
-            if (str_contains($extra, 'GENERATED')) {
+            // For such columns `Extra` contains "STORED GENERATED" or "VIRTUAL GENERATED". The space is
+            // part of the test: `DEFAULT_GENERATED` is what MySQL 8 writes for an ordinary column with
+            // an expression default (`DEFAULT CURRENT_TIMESTAMP`), and its value belongs in the
+            // snapshot.
+            if (str_contains($extra, ' GENERATED')) {
                 continue;
             }
 

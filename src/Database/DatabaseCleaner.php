@@ -6,6 +6,8 @@ namespace ModxKit\Testbench\Database;
 
 use ModxKit\Testbench\Environment\DatabaseConfig;
 use ModxKit\Testbench\Exception\TestbenchException;
+use ModxKit\Testbench\Isolation\Sample\Connection;
+use ModxKit\Testbench\Isolation\Sample\DatabaseSample;
 use ModxKit\Testbench\Support\Secret;
 use PDO;
 use PDOException;
@@ -188,6 +190,25 @@ final class DatabaseCleaner
                 0,
                 $exception
             );
+        }
+    }
+
+    /**
+     * Drops what an interrupted run under `RefreshesChangedTables` has added to the baseline, and its
+     * sample. Tables nobody can vouch for are left alone, as in {@see self::purgeInstallation()}.
+     */
+    public function purgeInterruptedRun(DatabaseConfig $database): void
+    {
+        try {
+            DatabaseSample::discardWithLeftovers(new Connection($database), DatabaseSample::nameFor($database->name));
+        } catch (PDOException $exception) {
+            throw new TestbenchException(sprintf(
+                'Failed to remove from database "%s" the tables an interrupted run has left there: %s. '
+                . 'Drop them and the database "%s" by hand.',
+                $database->name,
+                Secret::mask($exception->getMessage(), $database->password),
+                DatabaseSample::nameFor($database->name)
+            ), 0, $exception);
         }
     }
 

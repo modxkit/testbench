@@ -151,6 +151,22 @@ restore against a DBMS configured for durability and 0.72–0.75 s against the o
 now ships. Put the trait on the classes that need it rather than on a base class for everything, and
 use the shipped compose file — the reasoning is written out inside it.
 
+**Many tests under that trait? `RefreshesChangedTables` gives the same clean database for less.** It
+brings back only the tables the test wrote to:
+
+```php
+use ModxKit\Testbench\Concerns\RefreshesChangedTables;
+```
+
+Measured on the development machine with the shipped compose file, a test that writes to two tables:
+0.05 s per test against 0.76 s under `RefreshesDatabase`; the first test of the run pays about two
+seconds for the sample.
+
+It needs MySQL 8 with `performance_schema` (on by default) and the right to create a second database,
+`<name>_base`. Where something is missing — MariaDB included — it restores the whole database, exactly
+as `RefreshesDatabase` does, and prints the reason to STDERR once. What it relies on and what it
+cannot see is in `docs/DX_GUIDE.md`, section 4.
+
 Besides the database, the core file cache `core/cache/` (except `logs/`) and the MySQL session
 variables are restored after every test; `$modx->error` is reset before every test. But
 `$modx->services`, `$xpdo->packages` and the files installed by a transport package live until the
@@ -188,6 +204,8 @@ those variables determine is the subject of "What exactly causes a reinstall" be
 | `MODX_TESTBENCH_CACHE_DIR`        | Release cache directory                                                                                                   | `$XDG_CACHE_HOME/modx-testbench`, else `$HOME/.cache/modx-testbench`, else `sys_get_temp_dir()/.cache/modx-testbench`                                                            |
 | `MODX_TESTBENCH_FORCE_INSTALL`    | Force a clean reinstall                                                                                                   | `0`                                                                                                                                                                              |
 | `MODX_TESTBENCH_ALLOW_CONCURRENT` | Allow several runs to share one environment (turns the guard off — see "Two projects on one DBMS" in the DX guide)        | `0`                                                                                                                                                                              |
+| `MODX_TESTBENCH_FULL_RESTORE`     | Make `RefreshesChangedTables` restore the whole database after every test                                                 | `0`                                                                                                                                                                              |
+| `MODX_TESTBENCH_COMPARE_SAMPLE`   | Make `RefreshesChangedTables` compare the whole database with the sample after every test                                 | `0`                                                                                                                                                                              |
 | `MODX_TESTBENCH_DB_HOST`          | DBMS host                                                                                                                 | `127.0.0.1`                                                                                                                                                                      |
 | `MODX_TESTBENCH_DB_PORT`          | DBMS port                                                                                                                 | `3306`                                                                                                                                                                           |
 | `MODX_TESTBENCH_DB_NAME`          | Test database name (created automatically if absent)                                                                      | `modx_testbench`                                                                                                                                                                 |
@@ -579,9 +597,10 @@ MODX core along different paths, and in one process that used to return the fata
   only `CREATE` on the database. It deliberately has no core prefix — see `docs/DX_GUIDE.md`,
   section 4.
 - MySQL/MariaDB only: the MODX 3 installer is in practice tied to MySQL ([ADR-0002](https://github.com/modxkit/testbench/blob/main/docs/adr/0002-no-in-memory-sqlite.md)).
-- MyISAM tables and DDL are not rolled back by a transaction — use `RefreshesDatabase`; the detector names both causes before a test trusts the rollback.
+- MyISAM tables and DDL are not rolled back by a transaction — use `RefreshesDatabase` or `RefreshesChangedTables`; the detector names both causes before a test trusts the rollback.
 - An extra that declares its own tables through `PackageDefinition::tables()` is tested **only**
-  under `RefreshesDatabase`: creating them is DDL, and DDL breaks the test transaction.
+  under `RefreshesDatabase` or `RefreshesChangedTables`: creating them is DDL, and DDL breaks the test
+  transaction.
 - The first installation takes tens of seconds; after that the environment is reused.
 - The `local` provider refuses to copy a distribution if there is a symbolic link to a directory
   inside it: `RecursiveIteratorIterator` does not descend into it, and the link would silently

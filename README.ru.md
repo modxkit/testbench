@@ -150,6 +150,21 @@ use ModxKit\Testbench\Concerns\RefreshesDatabase;
 поднимает `ci/docker-compose.yml`. Ставьте трейт на те классы, которым он нужен, а не на базовый
 класс всего сьюта, и берите поставляемый compose-файл — доводы расписаны внутри него.
 
+**Под этим трейтом много тестов? `RefreshesChangedTables` даёт ту же чистую базу дешевле.** Он
+возвращает только те таблицы, в которые тест писал:
+
+```php
+use ModxKit\Testbench\Concerns\RefreshesChangedTables;
+```
+
+Замерено на машине разработки с поставляемым compose-файлом, тест пишет в две таблицы: 0,05 с на
+тест против 0,76 с под `RefreshesDatabase`; первый тест прогона платит за образец около двух секунд.
+
+Ему нужны MySQL 8 с `performance_schema` (включена по умолчанию) и право создать вторую базу,
+`<имя>_base`. Если чего-то нет — в том числе на MariaDB, — он восстанавливает базу целиком, в точности
+как `RefreshesDatabase`, и один раз пишет причину в STDERR. На что он опирается и чего не видит —
+`docs/DX_GUIDE.md`, раздел 4.
+
 Кроме базы после каждого теста возвращаются файловый кеш ядра `core/cache/` (кроме `logs/`) и
 сессионные переменные MySQL; `$modx->error` сбрасывается перед каждым тестом. А вот
 `$modx->services`, `$xpdo->packages` и файлы, установленные транспортным пакетом, живут до
@@ -186,6 +201,8 @@ use ModxKit\Testbench\Concerns\RefreshesDatabase;
 | `MODX_TESTBENCH_WORKSPACE`     | Переопределение каталога окружения (**каталог удаляется целиком** при переустановке — см. ниже)                    | `$XDG_CACHE_HOME/modx-testbench/workspaces/<hash>`, иначе `$HOME/.cache/modx-testbench/workspaces/<hash>`, иначе `sys_get_temp_dir()/modx-testbench/workspaces/<hash>` — см. ниже |
 | `MODX_TESTBENCH_CACHE_DIR`     | Каталог кеша релизов                                                                                               | `$XDG_CACHE_HOME/modx-testbench`, иначе `$HOME/.cache/modx-testbench`, иначе `sys_get_temp_dir()/.cache/modx-testbench`                                                           |
 | `MODX_TESTBENCH_FORCE_INSTALL` | Принудительная чистая переустановка                                                                                | `0`                                                                                                                                                                               |
+| `MODX_TESTBENCH_FULL_RESTORE`  | `RefreshesChangedTables` восстанавливает базу целиком после каждого теста                                          | `0`                                                                                                                                                                               |
+| `MODX_TESTBENCH_COMPARE_SAMPLE` | `RefreshesChangedTables` после каждого теста сверяет всю базу с образцом                                           | `0`                                                                                                                                                                               |
 | `MODX_TESTBENCH_DB_HOST`       | Хост СУБД                                                                                                          | `127.0.0.1`                                                                                                                                                                       |
 | `MODX_TESTBENCH_DB_PORT`       | Порт СУБД                                                                                                          | `3306`                                                                                                                                                                            |
 | `MODX_TESTBENCH_DB_NAME`       | Имя тестовой БД (создаётся автоматически, если её нет)                                                             | `modx_testbench`                                                                                                                                                                  |
@@ -555,9 +572,9 @@ Workflow запускает у вас `composer test`, поэтому эти с�
   метка детектора потери изоляции): учётной записи нужно право `CREATE TABLE`, а не только
   `CREATE` на базу. Префикса ядра у неё нет намеренно — см. `docs/DX_GUIDE.md`, раздел 4.
 - Только MySQL/MariaDB: инсталлятор MODX 3 фактически завязан на MySQL ([ADR-0002](https://github.com/modxkit/testbench/blob/main/docs/adr/0002-no-in-memory-sqlite.md)).
-- Таблицы MyISAM и DDL не откатываются транзакцией — используйте `RefreshesDatabase`; детектор называет обе причины до того, как тест поверит откату.
+- Таблицы MyISAM и DDL не откатываются транзакцией — используйте `RefreshesDatabase` или `RefreshesChangedTables`; детектор называет обе причины до того, как тест поверит откату.
 - Экстра, объявляющий свои таблицы через `PackageDefinition::tables()`, тестируется **только**
-  под `RefreshesDatabase`: их создание — DDL, а DDL рвёт транзакцию теста.
+  под `RefreshesDatabase` или `RefreshesChangedTables`: их создание — DDL, а DDL рвёт транзакцию теста.
 - Первая установка занимает десятки секунд; дальше окружение переиспользуется.
 - Провайдер `local` отказывается копировать дистрибутив, если внутри есть символическая ссылка
   на каталог: `RecursiveIteratorIterator` внутрь неё не спускается, и ссылка молча приехала бы

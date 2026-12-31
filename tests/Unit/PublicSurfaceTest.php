@@ -48,6 +48,7 @@ final class PublicSurfaceTest extends TestCase
         \ModxKit\Testbench\Unit\UnitTestCase::class => 'level 1 base class (DX guide §1)',
         \ModxKit\Testbench\Concerns\InteractsWithModx::class => 'createResource/runProcessor etc. (DX guide §5)',
         \ModxKit\Testbench\Concerns\RefreshesDatabase::class => 'named by FQCN in the DX guide',
+        \ModxKit\Testbench\Concerns\RefreshesChangedTables::class => 'named by FQCN in the DX guide',
         \ModxKit\Testbench\Package\PackageDefinition::class => 'the consumer describes their extra with it (DX guide §3)',
         \ModxKit\Testbench\Package\TransportInstaller::class => 'named by FQCN in the DX guide (§ transport package)',
         \ModxKit\Testbench\Stubs\TestbenchModx::class => 'the `$this->modx` of level 1 (DX guide §6)',

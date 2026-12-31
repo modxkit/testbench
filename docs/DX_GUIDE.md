@@ -134,7 +134,8 @@ protected function afterPackageRegistered(): void
 The hook is called only if `packageDefinition()` returned a definition. Anything that does not depend
 on the registration still belongs in your own `setUp()` after `parent::setUp()`.
 
-> **Declared `->tables(...)` — then you must add `RefreshesDatabase`.** Tables are created through
+> **Declared `->tables(...)` — then you must add `RefreshesDatabase`** — or its faster sibling
+> `RefreshesChangedTables`, section 4. Tables are created through
 > `xPDOManager::createObjectContainer()`, that is, DDL, and DDL in MySQL performs an implicit commit
 > and breaks the test transaction. The failure is treacherously intermittent: `createObjectContainer()`
 > does nothing if the table already exists, so only the test that creates it first fails, while its
@@ -177,6 +178,78 @@ ships — the file explains which ones and why. Over dozens of tests that is the
 seconds and minutes, and it looks exactly like a regression of the package until it is measured.
 Hence the rule: the trait goes on the classes that need it, never on the base class of the whole
 suite.
+
+### `RefreshesChangedTables`: the same clean database for less
+
+When the bill has come after all — an extra with tables of its own has to pay it in every class —
+replace the trait. It is one line, and the methods of the tests stay as they are:
+
+```php
+use ModxKit\Testbench\Concerns\RefreshesChangedTables;
+
+abstract class ExtraTestCase extends TestCase
+{
+    use RefreshesChangedTables;
+}
+```
+
+Measured on the development machine with the shipped compose file, a test that writes to two tables:
+0.05 s per test against 0.76 s under `RefreshesDatabase`; the first test of the run pays about two
+seconds for the sample.
+
+**How it works.** The first test of the run starts from a full restore: the baseline, then the tables
+of your package. The rows of that clean database are copied into a neighbouring database
+`<name>_base`, and the server's own counters are noted for every table. After a test the counters are
+read again; a table that was written to gets its rows and its `AUTO_INCREMENT` back, tables, views and
+triggers the test has added are dropped. Whatever row changes do not explain — `ALTER`, `DROP`,
+`TRUNCATE`, a write by somebody else during the restore — ends in a full restore, about two seconds.
+Writes from another connection and from subprocesses are seen as well: the counting is done by the
+server.
+
+Classes whose `packageDefinition()` declares the same model and tables share one sample. A class with
+another package, or with another isolation, makes the next one build it anew, so keep such classes
+together rather than alternating.
+
+**When it restores everything.** The trait then behaves exactly as `RefreshesDatabase` and prints one
+line to STDERR, `modx-testbench, RefreshesChangedTables: …`, with the reason. The tests are correct
+all the same, only slower:
+
+| Reason                                                                     | What to do                                                          |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| MariaDB                                                                    | Nothing: the counters are checked on MySQL 8 only                   |
+| `performance_schema` is off, does not count or does not time the writes    | Switch it on; MySQL 8 has all of it on by default                   |
+| `performance_schema` is losing counters                                    | Restart the DBMS: the loss is counted from its start                |
+| Access denied                                                              | `SELECT` on `performance_schema`, `PROCESS`, all rights on both databases |
+| Database `<name>_base` exists and was not created by testbench             | Rename or drop it, or change `MODX_TESTBENCH_DB_NAME`               |
+| The clean database has a view, a trigger, a cascading foreign key, a partitioned table or a table that is not InnoDB | Nothing: rows alone cannot bring such a database back |
+
+A test in a separate PHPUnit process (`#[RunInSeparateProcess]`) always restores the whole database,
+and so does every test with `MODX_TESTBENCH_ALLOW_CONCURRENT=1`: there the tables of the package
+would be in the way of the other processes.
+
+**Do not prepare rows in `setUpBeforeClass()`.** The trait undoes whatever was written between two
+tests, so not even the first test of the class sees them; under `RefreshesDatabase`, and here where
+the whole database is restored, they last until the end of the first test. Put them into
+`afterPackageRegistered()` or into `setUp()`. Classes without the trait keep what they prepare there,
+whatever class has run before them.
+
+**A run that was cut short** — `exit`, a fatal error, `kill -9` — leaves the file
+`testbench-sample.token` in the environment directory, and the next run brings the baseline back
+before it boots the core. A reinstallation is safe as well: the names of the baseline tables are kept
+in `<name>_base`, and what the run has added to them is dropped before the new baseline is captured.
+`RefreshesDatabase` has neither: there a dirty database is recognised by the number of its tables
+alone.
+
+**What it does not see.** Stored procedures, events and other databases of the server — neither does
+`RefreshesDatabase`. And a table that had never been written to, was renamed, filled under the other
+name without moving its `AUTO_INCREMENT`, and renamed back. If you suspect the mechanism, ask it:
+
+| Variable                          | What it does                                                                                    |
+| --------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `MODX_TESTBENCH_COMPARE_SAMPLE=1` | After every restore compares all tables with the sample and fails the test on a difference      |
+| `MODX_TESTBENCH_FULL_RESTORE=1`   | Restores the whole database after every test, as `RefreshesDatabase` does                       |
+
+### What the detector of a lost transaction sees
 
 The detector consists of three independent checks and catches four ways of losing isolation:
 
@@ -255,7 +328,7 @@ The list is exhaustive: anything not in it is not touched by testbench.
 | What                                                                                                                           | Why, and what to do                                                                                                                                                                                                                                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Files installed by a transport package: `core/components/<extra>/`, `assets/components/<extra>/`, `core/packages/<signature>/` | The snapshot returns the database, not the disk. After a test with `TransportInstaller` the database says "not installed" while the disk says "installed". Install the transport once per run (FR-PKG-5), and if you need a clean disk — `vendor/bin/modx-testbench destroy` or `MODX_TESTBENCH_FORCE_INSTALL=1` |
-| Rows written from another connection or from a subprocess                                                                      | They are not subject to the test's transaction in principle; see the callout about the detector above. The cure is `RefreshesDatabase`                                                                                                                                                                           |
+| Rows written from another connection or from a subprocess                                                                      | They are not subject to the test's transaction in principle; see the callout about the detector above. The cure is `RefreshesDatabase` or `RefreshesChangedTables`                                                                                                                                                                           |
 | `$modx->services`, `$xpdo->packages`                                                                                           | They live until the end of the PHPUnit process (the docblock in `src/Package/PackageRegistrar.php:23-36`). Register a service in the test that needs it, and do not count on it being absent in the next one                                                                                                     |
 | Other MySQL session variables (`time_zone`, `sql_safe_updates`, …)                                                             | The four listed above are restored. If your code changes anything else — restore it yourself                                                                                                                                                                                                                     |
 | The core log `core/cache/logs/error.log`                                                                                       | The cache cleanup deliberately does not touch it: it is your primary diagnostic                                                                                                                                                                                                                                  |
@@ -702,6 +775,7 @@ The boundary of level 1 runs like this:
 | `MODX_TESTBENCH_CORE_PATH` pointing at a local installation (`MODX_TESTBENCH_PROVIDER=local`) | Downloading the distribution is skipped                             |
 | The release cache (`MODX_TESTBENCH_CACHE_DIR`) in CI                                          | The core archive is not downloaded on every run                     |
 | `RefreshesDatabase` where it is needed, not globally                                          | Restoring the dump is not paid for where a transaction is enough    |
+| `RefreshesChangedTables` where there are many such tests                                      | Only the tables a test wrote to are brought back                    |
 | A DBMS configured for a test database, not for durability                                     | A restore of the baseline costs a fraction of a second, not seconds |
 | Splitting the `unit` / `integration` suites                                                   | The fast development loop runs over the unit suite                  |
 
@@ -792,7 +866,9 @@ directory, and it costs nothing — the next run that needs it creates it again.
 `MODX_TESTBENCH_ALLOW_CONCURRENT=1` switches the guard off. It is for the case where several
 processes over ONE environment are deliberate — a parallel runner, for instance. The package does
 not make such a run safe; it stops refusing it, and keeping the processes out of each other's way
-becomes yours.
+becomes yours. Set it for all of them: a process with the variable that comes while a run without it
+is in the middle of a test of `RefreshesChangedTables` takes that run for one cut short and restores
+the baseline under it.
 
 ## 9. Wiring up CI
 

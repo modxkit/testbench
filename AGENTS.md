@@ -77,7 +77,9 @@ MySQL a `CREATE TABLE` commits implicitly, so a test that creates tables — any
 it restores the baseline after **every** test of the class — 70 `CREATE TABLE` on a stock MODX,
 0.7 s at best and several seconds against a DBMS configured for durability. Put it on the classes
 that need it, never on a base class for the whole suite, and bring up the DBMS with the package's
-own `ci/docker-compose.yml`.
+own `ci/docker-compose.yml`. Many such tests on MySQL 8 — `use
+ModxKit\Testbench\Concerns\RefreshesChangedTables` instead: the same clean database, but only the
+tables the test wrote to are brought back.
 
 **2. Permissions are not checked unless you ask.** `modX::checkPolicy()` evaluates a policy only with
 an initialised session, and under PHPUnit there is none: without help it answers "allowed" to

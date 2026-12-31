@@ -14,7 +14,8 @@ use ModxKit\Testbench\Exception\PackageRegistrationException;
  * "installed": namespace, xPDO model, tables, system settings and services.
  *
  * An extra that declares tables through {@see PackageDefinition::tables()} must be tested under the
- * `ModxKit\Testbench\Concerns\RefreshesDatabase` trait rather than under the default transaction:
+ * `ModxKit\Testbench\Concerns\RefreshesDatabase` trait, or under
+ * `ModxKit\Testbench\Concerns\RefreshesChangedTables`, rather than under the default transaction:
  * {@see self::createTables()} calls `xPDOManager::createObjectContainer()`, and that is DDL. In
  * MySQL, DDL causes an implicit commit, so `TransactionIsolation::end()` would be unable to roll the
  * test back — it will detect the lost transaction and point at `RefreshesDatabase` through
@@ -47,10 +48,19 @@ final readonly class PackageRegistrar
     public function register(PackageDefinition $definition): void
     {
         $this->registerNamespace($definition);
-        $this->registerModel($definition);
-        $this->createTables($definition);
+        $this->registerTables($definition);
         $this->applySettings($definition);
         $this->registerServices($definition);
+    }
+
+    /**
+     * The model and the tables alone, without a single row in the database: what a clean database of
+     * this package consists of on top of the core.
+     */
+    public function registerTables(PackageDefinition $definition): void
+    {
+        $this->registerModel($definition);
+        $this->createTables($definition);
     }
 
     private function registerNamespace(PackageDefinition $definition): void

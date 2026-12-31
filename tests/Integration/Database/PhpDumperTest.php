@@ -173,6 +173,26 @@ final class PhpDumperTest extends TestCase
         );
     }
 
+    /**
+     * MySQL 8 writes `DEFAULT_GENERATED` into `Extra` for an ordinary column with an expression
+     * default, `DEFAULT CURRENT_TIMESTAMP` included. Taken for a generated one, the column was left
+     * out of the snapshot, and the restore replaced its value with the time of the restore.
+     */
+    public function testValuesOfColumnsWithAnExpressionDefaultSurviveTheRoundTrip(): void
+    {
+        $pdo = $this->connection();
+        $pdo->exec(
+            'CREATE TABLE `modx_probe` (id INT PRIMARY KEY, made DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, '
+            . 'twice INT GENERATED ALWAYS AS (id * 2) STORED) ENGINE=InnoDB'
+        );
+        $pdo->exec("INSERT INTO `modx_probe` (id, made) VALUES (21, '2001-02-03 04:05:06')");
+
+        (new PhpDumper())->dump($this->database, $this->file);
+        (new PhpDumper())->load($this->database, $this->file);
+
+        self::assertSame([[21, '2001-02-03 04:05:06', 42]], $this->rows('SELECT id, made, twice FROM `modx_probe`'));
+    }
+
     public function testRoundTripPreservesNullsBinaryValuesAndAwkwardText(): void
     {
         $pdo = $this->connection();

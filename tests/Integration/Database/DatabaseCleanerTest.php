@@ -7,6 +7,8 @@ namespace ModxKit\Testbench\Tests\Integration\Database;
 use ModxKit\Testbench\Database\DatabaseCleaner;
 use ModxKit\Testbench\Environment\DatabaseConfig;
 use ModxKit\Testbench\Exception\TestbenchException;
+use ModxKit\Testbench\Isolation\Sample\Connection;
+use ModxKit\Testbench\Isolation\Sample\DatabaseSample;
 use ModxKit\Testbench\Tests\Support\FixtureDatabaseUser;
 use ModxKit\Testbench\Tests\Support\RunScopedDatabaseName;
 use PDO;
@@ -80,6 +82,37 @@ final class DatabaseCleanerTest extends TestCase
         (new DatabaseCleaner())->purgeInstallation($this->database);
 
         self::assertSame(['legacy_data', 'modxOther'], $this->tables());
+    }
+
+    /** Otherwise the reinstallation would capture the tables of the extra into the baseline for good. */
+    public function testRemovesWhatAnInterruptedRunHasAddedToTheBaseline(): void
+    {
+        $pdo = $this->serverConnection();
+        $pdo->exec('CREATE DATABASE IF NOT EXISTS `' . $this->dbName . '`');
+        $pdo->exec('CREATE TABLE `' . $this->dbName . '`.`legacy_data` (id INT PRIMARY KEY)');
+        $sample = DatabaseSample::nameFor($this->dbName);
+
+        try {
+            DatabaseSample::open(new Connection($this->database), $sample, ['legacy_data', 'modx_site_content']);
+            $pdo->exec('CREATE TABLE `' . $this->dbName . '`.`extra_parent` (id INT PRIMARY KEY)');
+            $pdo->exec('CREATE TABLE `' . $this->dbName . '`.`extra_child` (id INT PRIMARY KEY, '
+                . 'FOREIGN KEY (id) REFERENCES `' . $this->dbName . '`.`extra_parent` (id))');
+            $pdo->exec('CREATE VIEW `' . $this->dbName . '`.`extra_view` AS SELECT 1 AS one');
+
+            (new DatabaseCleaner())->purgeInterruptedRun($this->database);
+
+            self::assertSame(['legacy_data'], $this->tables());
+            $left = $pdo->query("SHOW DATABASES LIKE '" . addcslashes($sample, '_') . "'");
+            self::assertNotFalse($left);
+            self::assertSame([], $left->fetchAll());
+
+            // Without the sample there is nobody to tell the leftovers by.
+            $pdo->exec('CREATE TABLE `' . $this->dbName . '`.`somebody_elses` (id INT PRIMARY KEY)');
+            (new DatabaseCleaner())->purgeInterruptedRun($this->database);
+            self::assertSame(['legacy_data', 'somebody_elses'], $this->tables());
+        } finally {
+            $pdo->exec("DROP DATABASE IF EXISTS `{$sample}`");
+        }
     }
 
     /**

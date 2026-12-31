@@ -13,6 +13,8 @@ use ModxKit\Testbench\Database\SnapshotManager;
 use ModxKit\Testbench\Exception\TestbenchException;
 use ModxKit\Testbench\Installer\HeadlessInstaller;
 use ModxKit\Testbench\Installer\TestingDefaults;
+use ModxKit\Testbench\Isolation\CoreCache;
+use ModxKit\Testbench\Isolation\Sample\SampleToken;
 use Throwable;
 
 /**
@@ -28,6 +30,8 @@ final class TestbenchKernel
     private ?SnapshotManager $snapshots = null;
 
     private bool $prepared = false;
+
+    private bool $borrowsTheDatabase = false;
 
     /**
      * The hold on this environment for the lifetime of the run ({@see RunLock}). A field and not a
@@ -85,6 +89,12 @@ final class TestbenchKernel
     public function isPrepared(): bool
     {
         return $this->prepared;
+    }
+
+    /** Whether this process was started by a run whose sample is in the database now. */
+    public function borrowsTheDatabase(): bool
+    {
+        return $this->borrowsTheDatabase;
     }
 
     /**
@@ -170,6 +180,10 @@ final class TestbenchKernel
         // recreation: the installer will refuse to install MODX into a database where the table
         // prefix is already taken.
         $cleaner->purgeInstallation($this->config->database);
+
+        // The tables of an extra do not carry the prefix. An interrupted run leaves them behind, and
+        // the capture below would make them a part of the baseline for good.
+        $cleaner->purgeInterruptedRun($this->config->database);
 
         (new HeadlessInstaller())->install($core, $this->config);
 
@@ -279,12 +293,29 @@ final class TestbenchKernel
      * run against a different environment from the one the install created. We repair with a cheap
      * load of the existing baseline; if the count still does not match afterwards, the environment
      * is beyond repair and the caller reinstalls it in full.
+     *
+     * A run cut short under `RefreshesChangedTables` may leave the count intact and the rows dirty;
+     * {@see SampleToken} is what tells of it.
      */
     private function databaseMatchesLock(LockFile $lock): bool
     {
-        $actual = SchemaInventory::countTablesWithPrefix($this->config->database);
+        $token = new SampleToken($this->workspace->sampleTokenPath());
 
-        if ($actual === $lock->tableCount) {
+        // A child of a run in progress: the database is its parent's and in the middle of a test, so
+        // neither the token nor the tables of the package on top of the baseline are damage.
+        // Whoever holds the lock is not a child, even with an inherited token: it matches when a
+        // test starts two runs over another environment and the first of them is killed.
+        if ($token->isRaisedByThisRun() && (!$this->runLock instanceof RunLock || $token->isRaisedByThisProcess())) {
+            $this->borrowsTheDatabase = !$token->isRaisedByThisProcess();
+
+            return true;
+        }
+
+        // A token of another run: that run was cut short, and what it left behind need not show in
+        // the table count.
+        if (!$token->isRaised()
+            && SchemaInventory::countTablesWithPrefix($this->config->database) === $lock->tableCount
+        ) {
             return true;
         }
 
@@ -303,7 +334,16 @@ final class TestbenchKernel
             return false;
         }
 
-        return SchemaInventory::countTablesWithPrefix($this->config->database) === $lock->tableCount;
+        if (SchemaInventory::countTablesWithPrefix($this->config->database) !== $lock->tableCount) {
+            return false;
+        }
+
+        // The core reads its settings from the file cache first, and the cache was written from the
+        // database that has just been replaced.
+        CoreCache::purgeDirectory($this->workspace->corePath() . 'cache');
+        $token->lower();
+
+        return true;
     }
 
     /**

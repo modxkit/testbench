@@ -33,6 +33,28 @@ final class Env
         return $value === '' ? $default : $value;
     }
 
+    /**
+     * Hands a value down to the subprocesses of this process — into all three places, and not one of
+     * them is superfluous: measured, not assumed.
+     *
+     * `putenv()` is what a child spawned by `proc_open()`, `exec()` or `passthru()` inherits: those
+     * take the real process environment. Symfony's `Process`, which the package and its suite use,
+     * does NOT: `Process::getDefaultEnv()` takes `getenv()` and intersects it with `$_SERVER`
+     * (`vendor/symfony/process/Process.php:1713`), so a variable that exists only in the real
+     * environment is filtered out on its way to the child. The first build of the handshake in
+     * {@see \ModxKit\Testbench\Environment\RunLock} published its token with `putenv()` alone, and the
+     * test "a child of this run is let through" went red with `refused`.
+     *
+     * `$_ENV` for symmetry with the pair {@see self::get()} reads, so that the value a child sees is
+     * the value this process would read about itself.
+     */
+    public static function publish(string $key, string $value): void
+    {
+        putenv($key . '=' . $value);
+        $_SERVER[$key] = $value;
+        $_ENV[$key] = $value;
+    }
+
     public static function bool(string $key, bool $default = false): bool
     {
         $value = self::get($key);

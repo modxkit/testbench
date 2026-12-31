@@ -37,9 +37,9 @@ final class SnapshotFailedException extends TestbenchException
             . "(31536000 by default, that is a year) instead of failing.\n"
             . 'The transaction was rolled back and the database restored from the baseline — the run '
             . 'is safe to continue. The cause is in the test itself: under the '
-            . 'ModxKit\\Testbench\\Concerns\\RefreshesDatabase trait isolation is given by the snapshot '
-            . 'and not by a transaction, so opening one by hand (beginTransaction(), START TRANSACTION, '
-            . 'BEGIN) without a matching commit()/rollBack() is not allowed.'
+            . 'ModxKit\\Testbench\\Concerns\\RefreshesDatabase and RefreshesChangedTables traits '
+            . 'isolation is given by the snapshot and not by a transaction, so opening one by hand '
+            . '(beginTransaction(), START TRANSACTION, BEGIN) without a matching commit()/rollBack() is not allowed.'
         );
     }
 }

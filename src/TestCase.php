@@ -9,9 +9,11 @@ use MODX\Revolution\modX;
 use ModxKit\Testbench\Concerns\InteractsWithModx;
 use ModxKit\Testbench\Environment\TestbenchKernel;
 use ModxKit\Testbench\Isolation\IsolationStrategy;
+use ModxKit\Testbench\Isolation\SampleIsolation;
 use ModxKit\Testbench\Isolation\TransactionIsolation;
 use ModxKit\Testbench\Package\PackageDefinition;
 use ModxKit\Testbench\Package\PackageRegistrar;
+use PHPUnit\Framework\Attributes\BeforeClass;
 use PHPUnit\Framework\TestCase as PHPUnitTestCase;
 
 /**
@@ -26,6 +28,21 @@ abstract class TestCase extends PHPUnitTestCase
 
     /** Filled in only after a successful `begin()` — see `setUp()`. */
     private ?IsolationStrategy $isolation = null;
+
+    /**
+     * Under `RefreshesChangedTables` the tables of the package stay in the database between tests.
+     * Every other isolation starts from the baseline, and so does what the class prepares in its own
+     * `setUpBeforeClass()`: PHPUnit calls this hook first.
+     *
+     * @internal
+     */
+    #[BeforeClass]
+    public static function bringTheBaselineBackBeforeTheClass(): void
+    {
+        if (!SampleIsolation::serves(static::class)) {
+            SampleIsolation::standDown();
+        }
+    }
 
     protected function setUp(): void
     {
@@ -44,6 +61,13 @@ abstract class TestCase extends PHPUnitTestCase
         }
 
         $isolation = $this->isolationStrategy();
+
+        // The hook of the class has seen to it already, unless a test in a separate process has died
+        // since or the strategy is not the one the class declares.
+        if (!$isolation instanceof SampleIsolation) {
+            SampleIsolation::standDown();
+        }
+
         $isolation->begin($this->modx);
 
         // The strategy is recorded only after the isolation has really started: otherwise

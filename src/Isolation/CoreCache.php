@@ -34,7 +34,13 @@ final class CoreCache
 
     public static function purge(modX $modx): void
     {
-        $path = rtrim($modx->getCachePath(), '/');
+        self::purgeDirectory($modx->getCachePath());
+    }
+
+    /** For the moment before the core is booted, when there is no `modX` to ask. */
+    public static function purgeDirectory(string $path): void
+    {
+        $path = rtrim($path, '/');
 
         if ($path === '' || !is_dir($path)) {
             return;
