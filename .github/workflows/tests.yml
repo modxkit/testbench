@@ -339,7 +339,10 @@ jobs:
   # package finds the second pair of names. The client meanwhile stays real, not a stand-in.
   integration-mariadb-client:
     name: "integration (MariaDB client without compatible names, PHP 8.3)"
-    runs-on: ubuntu-latest
+    # Not `ubuntu-latest`: since that label means 26.04 it brings the MariaDB 11.8 client, which
+    # refuses a plaintext connection, and the 10.11 server below offers no TLS (`TLS/SSL error: SSL is
+    # required, but the server does not support it`).
+    runs-on: ubuntu-24.04
     services:
       db:
         image: mariadb:10.11

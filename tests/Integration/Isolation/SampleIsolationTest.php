@@ -245,7 +245,9 @@ final class SampleIsolationTest extends TestCase
     {
         $isolation = $this->started();
         $file = $this->modx->getCachePath() . 'isolation/dirty.cache.php';
-        is_dir(dirname($file)) || mkdir(dirname($file), 0o777, true);
+        if (!is_dir(dirname($file))) {
+            mkdir(dirname($file), 0o777, true);
+        }
         file_put_contents($file, 'dirty');
 
         $isolation->end($this->modx);

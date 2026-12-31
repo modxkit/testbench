@@ -31,7 +31,9 @@ final class InterruptedRunRecoveryTest extends TestCase
         file_put_contents($this->tokenPath(), 'the token of another run');
         // The core reads its settings from here in preference to the database.
         $cached = $this->modx->getCachePath() . 'system_settings/config.cache.php';
-        is_dir(dirname($cached)) || mkdir(dirname($cached), 0o777, true);
+        if (!is_dir(dirname($cached))) {
+            mkdir(dirname($cached), 0o777, true);
+        }
         file_put_contents($cached, 'dirty');
 
         $this->prepareInAChild();

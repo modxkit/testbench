@@ -342,13 +342,23 @@ final class WorkspaceDefaultLocationTest extends TestCase
         $_SERVER['MODX_TESTBENCH_WORKSPACE'] = $this->tempDir;
 
         self::assertTrue(mkdir($this->tempDir, 0o755, true));
-        self::assertSame(0o755, fileperms($this->tempDir) & 0o777);
+        self::assertSame(0o755, $this->permissionsOf($this->tempDir));
 
         Workspace::forConfig(TestbenchConfig::fromEnvironment())->ensureExists();
 
-        clearstatcache(true, $this->tempDir);
+        self::assertSame(0o700, $this->permissionsOf($this->tempDir));
+    }
 
-        self::assertSame(0o700, fileperms($this->tempDir) & 0o777);
+    /**
+     * Asked of the disk every time.
+     *
+     * @phpstan-impure
+     */
+    private function permissionsOf(string $path): int
+    {
+        clearstatcache(true, $path);
+
+        return fileperms($path) & 0o777;
     }
 
     private function removeDirectory(string $path): void
